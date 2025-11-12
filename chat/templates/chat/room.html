@@ -1,0 +1,144 @@
+{% extends 'chat/base.html' %}
+
+{% block title %}{{ room_name }} - Django Chatroom{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8 mx-auto">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <h4 class="mb-0">
+                    <i class="bi bi-chat-dots"></i> Room: {{ room_name }}
+                    <a href="{% url 'index' %}" class="btn btn-sm btn-light float-end">
+                        <i class="bi bi-arrow-left"></i> Back
+                    </a>
+                </h4>
+            </div>
+            <div class="card-body">
+                <!-- Chat Messages Container -->
+                <div id="chat-log" class="chat-container p-3 mb-3">
+                    {% for message in chat_messages %}
+                    <div class="message {% if message.user.username == username %}own{% else %}other{% endif %}">
+                        <strong>{{ message.user.username }}:</strong> {{ message.content }}
+                        <br>
+                        <small>{{ message.timestamp|date:"H:i" }}</small>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <!-- Message Input -->
+                <div class="input-group">
+                    <input type="text" id="chat-message-input" class="form-control" 
+                           placeholder="Type your message..." autofocus>
+                    <button id="chat-message-submit" class="btn btn-primary">
+                        <i class="bi bi-send"></i> Send
+                    </button>
+                </div>
+                
+                <small class="text-muted mt-2 d-block">
+                    <i class="bi bi-info-circle"></i> Press Enter to send message
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Hidden username for JavaScript -->
+<input type="hidden" id="username" value="{{ username }}">
+<input type="hidden" id="room-name" value="{{ room_name }}">
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const roomName = document.getElementById('room-name').value;
+    const username = document.getElementById('username').value;
+    const chatLog = document.getElementById('chat-log');
+    const messageInput = document.getElementById('chat-message-input');
+    const messageSubmit = document.getElementById('chat-message-submit');
+
+    // Determine WebSocket protocol
+    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    
+    // Create WebSocket connection
+    const chatSocket = new WebSocket(
+        wsProtocol + '//' + window.location.host + '/ws/chat/' + roomName + '/'
+    );
+
+    // Handle incoming messages
+    chatSocket.onmessage = function(e) {
+        const data = JSON.parse(e.data);
+        
+        if (data.type === 'message') {
+            // Create message element
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message ' + (data.username === username ? 'own' : 'other');
+            
+            const now = new Date();
+            const time = now.getHours().toString().padStart(2, '0') + ':' + 
+                        now.getMinutes().toString().padStart(2, '0');
+            
+            messageDiv.innerHTML = `
+                <strong>${data.username}:</strong> ${data.message}
+                <br>
+                <small>${time}</small>
+            `;
+            
+            chatLog.appendChild(messageDiv);
+        } else if (data.type === 'user_join' || data.type === 'user_leave') {
+            // Create system message
+            const systemDiv = document.createElement('div');
+            systemDiv.className = 'system-message';
+            systemDiv.textContent = data.message;
+            chatLog.appendChild(systemDiv);
+        }
+        
+        // Scroll to bottom
+        chatLog.scrollTop = chatLog.scrollHeight;
+    };
+
+    // Handle WebSocket errors
+    chatSocket.onerror = function(e) {
+        console.error('WebSocket error:', e);
+        const errorDiv = document.createElement('div');
+        errorDiv.className = 'alert alert-danger mt-2';
+        errorDiv.textContent = 'Connection error. Please refresh the page.';
+        chatLog.appendChild(errorDiv);
+    };
+
+    // Handle WebSocket close
+    chatSocket.onclose = function(e) {
+        console.log('WebSocket closed');
+        const closeDiv = document.createElement('div');
+        closeDiv.className = 'system-message';
+        closeDiv.textContent = 'Connection closed. Refresh to reconnect.';
+        chatLog.appendChild(closeDiv);
+    };
+
+    // Send message function
+    function sendMessage() {
+        const message = messageInput.value.trim();
+        if (message) {
+            chatSocket.send(JSON.stringify({
+                'message': message
+            }));
+            messageInput.value = '';
+        }
+    }
+
+    // Handle send button click
+    messageSubmit.onclick = sendMessage;
+
+    // Handle Enter key press
+    messageInput.onkeyup = function(e) {
+        if (e.keyCode === 13) {  // Enter key
+            sendMessage();
+        }
+    };
+
+    // Focus on input field
+    messageInput.focus();
+    
+    // Scroll to bottom on load
+    chatLog.scrollTop = chatLog.scrollHeight;
+</script>
+{% endblock %}
